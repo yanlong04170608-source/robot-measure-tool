@@ -12,6 +12,7 @@ jobs:
   build_ios_standalone:
     name: 单独编译 iOS 安装包 (IPA)
     runs-on: ${{ inputs.runner_label || 'macos-26-intel' }}
+    timeout-minutes: 25
     steps:
       - name: 拉取项目代码
         uses: actions/checkout@v4
@@ -22,20 +23,23 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: 补齐 iOS 原生 SwiftPM 工程并注入权限文案与音量键/ARKit桥接
+      - name: 禁用 SwiftPM 死锁模式并生成纯净 CocoaPods iOS 工程
         run: |
-          # 1. 备份团队定制的 AppDelegate.swift（物理音量键盲锁 + ARKit 能力检测）
+          # 1. 显式关闭 SwiftPM，规避 Xcode 26 + --no-codesign 无头环境下的包解析死锁
+          flutter config --no-enable-swift-package-manager
+
+          # 2. 备份团队定制的 AppDelegate.swift（物理音量键盲锁 + ARKit 能力检测）
           mkdir -p /tmp/custom_ios
           cp ios/Runner/AppDelegate.swift /tmp/custom_ios/AppDelegate.swift
 
-          # 2. 清空旧 ios 目录，由最新 Flutter 生成纯净原生 Swift Package Manager 工程（不再引入 CocoaPods 冲突）
+          # 3. 清空旧 ios 目录，由最新 Flutter 生成与当前 Xcode 100% 匹配的原生工程
           rm -rf ios
           flutter create --platforms=ios --org com.robottool --project-name robot_measure_tool .
 
-          # 3. 还原定制 AppDelegate.swift
+          # 4. 还原定制 AppDelegate.swift
           cp /tmp/custom_ios/AppDelegate.swift ios/Runner/AppDelegate.swift
 
-          # 4. 精准合并中文权限文案与竖屏配置到新版 Info.plist（保留 Flutter 最新 UIScene 等配置）
+          # 5. 合并中文权限文案与竖屏锁定至 Info.plist
           python3 - << 'PYEOF'
           import plistlib
 
@@ -56,15 +60,59 @@ jobs:
           print("Merged Info.plist successfully!")
           PYEOF
 
-      - name: 拉取依赖并编译 iOS Release（封装未签名 IPA 安装包）
+      - name: 生成同步的 Podfile 与安装 CocoaPods 依赖
+        timeout-minutes: 8
         run: |
           flutter pub get
           flutter precache --ios
+          # 让 Flutter 自动初始化标准 Podfile 与 Generated.xcconfig
+          flutter build ios --config-only --no-codesign
+
+          # 注入 permission_handler 所需 iOS 相机/相册权限宏并强制统一 iOS 15.0 部署目标
+          python3 - << 'PYEOF'
+          import os
+
+          podfile = "ios/Podfile"
+          text = open(podfile, encoding="utf-8").read()
+          inject = """
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              flutter_additional_ios_build_settings(target)
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0'
+                config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
+                  '$(inherited)',
+                  'PERMISSION_CAMERA=1',
+                  'PERMISSION_PHOTOS=1',
+                  'PERMISSION_PHOTOS_ADD_ONLY=1',
+                ]
+              end
+            end
+          end
+          """
+          if "post_install do |installer|" in text:
+              text = text.split("post_install do |installer|")[0] + inject
+          else:
+              text += "\n" + inject
+          open(podfile, "w", encoding="utf-8").write(text)
+          print("Patched official Podfile cleanly!")
+          PYEOF
+
+          # 彻底重建 Pods 与 Podfile.lock，100% 根除 sandbox is not in sync 报错
+          cd ios
+          rm -rf Pods Podfile.lock
+          pod install
+          cd ..
+
+      - name: 编译 iOS Release 并封装未签名 IPA 安装包
+        timeout-minutes: 12
+        run: |
           flutter build ios --release --no-codesign
           mkdir -p build/ios_ipa/Payload
           cp -r build/ios/iphoneos/Runner.app build/ios_ipa/Payload/
           cd build/ios_ipa
           zip -r -y ../robot_measure_tool_ios_unsigned.ipa Payload
+          ls -lh ../robot_measure_tool_ios_unsigned.ipa
 
       - name: 上传 iOS IPA 安装包供下载
         uses: actions/upload-artifact@v4

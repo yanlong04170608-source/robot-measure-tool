@@ -125,6 +125,7 @@ jobs:
     name: 编译 iOS 安装包 (IPA)
     needs: verify_and_test
     runs-on: macos-26-intel
+    timeout-minutes: 25
     steps:
       - name: 拉取项目代码
         uses: actions/checkout@v4
@@ -135,8 +136,9 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: 补齐 iOS 原生 SwiftPM 工程并注入权限文案与音量键/ARKit桥接
+      - name: 禁用 SwiftPM 死锁模式并生成纯净 CocoaPods iOS 工程
         run: |
+          flutter config --no-enable-swift-package-manager
           mkdir -p /tmp/custom_ios
           cp ios/Runner/AppDelegate.swift /tmp/custom_ios/AppDelegate.swift
 
@@ -165,10 +167,20 @@ jobs:
           print("Merged Info.plist successfully!")
           PYEOF
 
-      - name: 拉取依赖并编译 iOS Release（封装未签名 IPA 安装包）
+      - name: 生成同步的 Podfile 与安装 CocoaPods 依赖
+        timeout-minutes: 8
         run: |
           flutter pub get
           flutter precache --ios
+          flutter build ios --config-only --no-codesign
+          cd ios
+          rm -rf Pods Podfile.lock
+          pod install
+          cd ..
+
+      - name: 编译 iOS Release 并封装未签名 IPA 安装包
+        timeout-minutes: 12
+        run: |
           flutter build ios --release --no-codesign
           mkdir -p build/ios_ipa/Payload
           cp -r build/ios/iphoneos/Runner.app build/ios_ipa/Payload/
