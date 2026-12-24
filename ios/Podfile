@@ -1,5 +1,5 @@
-# iOS CocoaPods 依赖配置（最低支持 iOS 13.0，满足 camera / gal / ARKit / permission_handler 要求）
-platform :ios, '13.0'
+# iOS CocoaPods 依赖配置（最低支持 iOS 14.0，满足最新 Xcode / camera / gal / ARKit 要求）
+platform :ios, '14.0'
 
 # 关闭 CocoaPods 统计分析，加快本地与 GitHub Actions 云端构建速度
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -41,7 +41,7 @@ post_install do |installer|
   installer.pods_project.targets.each do |target|
     flutter_additional_ios_build_settings(target)
     target.build_configurations.each do |config|
-      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
+      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '14.0'
       # 显式启用 permission_handler 的 iOS 相机与相册写入权限宏（避免真机静默拒绝）
       config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] ||= [
         '$(inherited)',

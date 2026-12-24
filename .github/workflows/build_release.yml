@@ -1,11 +1,9 @@
 name: 构建 Android 与 iOS 双端安装包
 
 on:
-  # 推送到主分支自动打包
   push:
     branches: [ main, master ]
     tags: [ 'v*' ]
-  # 支持在 GitHub Actions 网页端手动点击“Run workflow”随时触发打包
   workflow_dispatch:
 
 permissions:
@@ -22,10 +20,9 @@ jobs:
       - name: 拉取项目代码
         uses: actions/checkout@v4
 
-      - name: 安装指定稳定版 Flutter (3.24.5)
+      - name: 安装最新稳定版 Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
           channel: 'stable'
           cache: true
 
@@ -55,33 +52,48 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: 安装指定稳定版 Flutter (3.24.5)
+      - name: 安装最新稳定版 Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
           channel: 'stable'
           cache: true
 
-      - name: 补齐 Android Gradle 脚手架并还原定制原生代码
+      - name: 补齐 Android Gradle 脚手架并注入定制原生配置
         run: |
-          # 1. 备份团队定制的 Android 原生文件（权限清单、ARCore依赖、物理音量键拦截）
+          # 1. 备份团队定制的 Android 权限清单与物理音量键/ARCore 桥接 Activity
           mkdir -p /tmp/custom_android
-          cp android/app/build.gradle /tmp/custom_android/build.gradle
           cp android/app/src/main/AndroidManifest.xml /tmp/custom_android/AndroidManifest.xml
           cp android/app/src/main/kotlin/com/robottool/measure/MainActivity.kt /tmp/custom_android/MainActivity.kt
 
-          # 2. 调用官方脚手架自动补齐 gradlew、settings.gradle、图标与 LaunchTheme
+          # 2. 清空旧版手写 android 骨架后，由最新稳定版 Flutter 生成完全匹配的 Gradle 模板
+          rm -rf android
           flutter create --platforms=android --org com.robottool --project-name robot_measure_tool .
 
-          # 3. 清理脚手架可能生成的默认重复包路径及 .kts 文件
-          rm -rf android/app/src/main/kotlin/com/robottool/robot_measure_tool
-          rm -f android/app/build.gradle.kts
-
-          # 4. 还原定制的 Android 核心原生文件
+          # 3. 清理默认包路径下的占位 MainActivity，还原我们的定制原生代码与权限清单
+          rm -rf android/app/src/main/kotlin
           mkdir -p android/app/src/main/kotlin/com/robottool/measure
-          cp /tmp/custom_android/build.gradle android/app/build.gradle
-          cp /tmp/custom_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp /tmp/custom_android/MainActivity.kt android/app/src/main/kotlin/com/robottool/measure/MainActivity.kt
+          cp /tmp/custom_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+
+          # 4. 自动兼容 Kotlin DSL (build.gradle.kts) 或 Groovy DSL (build.gradle)，注入包名、minSdk=24 与 ARCore 依赖
+          python3 - << 'PYEOF'
+          import os, re
+
+          kts = "android/app/build.gradle.kts"
+          groovy = "android/app/build.gradle"
+          path = kts if os.path.exists(kts) else groovy
+          text = open(path, encoding="utf-8").read()
+
+          text = re.sub(r'namespace\s*=\s*"[^"]+"', 'namespace = "com.robottool.measure"', text)
+          text = re.sub(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.robottool.measure"', text)
+          text = re.sub(r'minSdk\s*=\s*[^\r\n]+', 'minSdk = 24', text)
+
+          if "com.google.ar:core" not in text:
+              text += '\n\ndependencies {\n    implementation("com.google.ar:core:1.45.0")\n}\n'
+
+          open(path, "w", encoding="utf-8").write(text)
+          print(f"Patched {path} successfully!")
+          PYEOF
 
       - name: 拉取依赖并编译 Android Release APK
         run: |
@@ -97,20 +109,19 @@ jobs:
           retention-days: 30
 
   # ===========================================================================
-  # 3. 编译 iOS 安装包（macOS 云端构建机，无需本地 Mac 与付费证书即可产出未签名 IPA）
+  # 3. 编译 iOS 安装包（macOS 云端最新构建机，产出未签名 IPA）
   # ===========================================================================
   build_ios:
     name: 编译 iOS 安装包 (IPA)
     needs: verify_and_test
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: 拉取项目代码
         uses: actions/checkout@v4
 
-      - name: 安装指定稳定版 Flutter (3.24.5)
+      - name: 安装最新稳定版 Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.24.5'
           channel: 'stable'
           cache: true
 
@@ -122,18 +133,20 @@ jobs:
           cp ios/Runner/AppDelegate.swift /tmp/custom_ios/AppDelegate.swift
           cp ios/Podfile /tmp/custom_ios/Podfile
 
-          # 2. 自动补齐 Xcode .xcodeproj 与 Storyboard
+          # 2. 清空旧占位目录，由最新 Flutter 生成与当前 Xcode 100% 匹配的 .xcodeproj
+          rm -rf ios
           flutter create --platforms=ios --org com.robottool --project-name robot_measure_tool .
 
-          # 3. 还原定制的 Info.plist、AppDelegate.swift 与 Podfile（含 iOS 13.0 与权限宏）
+          # 3. 还原定制的 Info.plist、AppDelegate.swift 与 Podfile（含 iOS 14.0 与权限宏）
           cp /tmp/custom_ios/Info.plist ios/Runner/Info.plist
           cp /tmp/custom_ios/AppDelegate.swift ios/Runner/AppDelegate.swift
           cp /tmp/custom_ios/Podfile ios/Podfile
 
-          # 4. 将 Xcode 工程最低部署版本统一提升至 13.0
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          # 4. 将 Xcode 工程最低部署版本统一提升至 14.0
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g' ios/Runner.xcodeproj/project.pbxproj
 
-      - name: 拉取依赖并编译 iOS Release（自动执行 CocoaPods 并封装未签名 IPA）
+      - name: 拉取依赖并编译 iOS Release（封装未签名 IPA 安装包）
         run: |
           flutter pub get
           flutter precache --ios
