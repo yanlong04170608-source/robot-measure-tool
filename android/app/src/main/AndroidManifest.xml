@@ -1,10 +1,14 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <!-- 相机权限：用于拍照参照比例尺、实景量角器、AR 实景测距及现场水印拍照 -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- 震动反馈权限：用于物理音量键盲操锁定 (HOLD) 及公差达标触觉提示 -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 兼容 Android 12 及以下系统写入系统相册 -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <!-- 兼容 Android 10 及以下系统写入系统相册（覆盖 camera 插件默认 maxSdkVersion=28） -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29"
+        tools:replace="android:maxSdkVersion" />
     <!-- 传感器高频采样权限（Android 12+ 启用 >200Hz 传感器采样需要声明） -->
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
 

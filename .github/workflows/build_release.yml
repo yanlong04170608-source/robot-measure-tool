@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ===========================================================================
   # 1. 代码静态分析与工程算法单元测试（Ubuntu）
