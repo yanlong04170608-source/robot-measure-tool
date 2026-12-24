@@ -124,7 +124,7 @@ jobs:
   build_ios:
     name: 编译 iOS 安装包 (IPA)
     needs: verify_and_test
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - name: 拉取项目代码
         uses: actions/checkout@v4

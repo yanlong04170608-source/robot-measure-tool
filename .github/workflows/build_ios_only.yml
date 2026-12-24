@@ -1,0 +1,57 @@
+name: 单独编译 iOS 安装包 (IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner_label:
+        description: '选择 macOS 构建机池（默认 macos-15-intel 避开 ARM64 拥堵）'
+        required: false
+        default: 'macos-15-intel'
+
+jobs:
+  build_ios_standalone:
+    name: 单独编译 iOS 安装包 (IPA)
+    runs-on: ${{ inputs.runner_label || 'macos-15-intel' }}
+    steps:
+      - name: 拉取项目代码
+        uses: actions/checkout@v4
+
+      - name: 安装最新稳定版 Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: 补齐 iOS Xcode 工程脚手架并还原定制原生代码
+        run: |
+          mkdir -p /tmp/custom_ios
+          cp ios/Runner/Info.plist /tmp/custom_ios/Info.plist
+          cp ios/Runner/AppDelegate.swift /tmp/custom_ios/AppDelegate.swift
+          cp ios/Podfile /tmp/custom_ios/Podfile
+
+          rm -rf ios
+          flutter create --platforms=ios --org com.robottool --project-name robot_measure_tool .
+
+          cp /tmp/custom_ios/Info.plist ios/Runner/Info.plist
+          cp /tmp/custom_ios/AppDelegate.swift ios/Runner/AppDelegate.swift
+          cp /tmp/custom_ios/Podfile ios/Podfile
+
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g' ios/Runner.xcodeproj/project.pbxproj
+
+      - name: 拉取依赖并编译 iOS Release（封装未签名 IPA 安装包）
+        run: |
+          flutter pub get
+          flutter precache --ios
+          flutter build ios --release --no-codesign
+          mkdir -p build/ios_ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios_ipa/Payload/
+          cd build/ios_ipa
+          zip -r -y ../robot_measure_tool_ios_unsigned.ipa Payload
+
+      - name: 上传 iOS IPA 安装包供下载
+        uses: actions/upload-artifact@v4
+        with:
+          name: robot-measure-tool-ios-ipa
+          path: build/robot_measure_tool_ios_unsigned.ipa
+          retention-days: 30
