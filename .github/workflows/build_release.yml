@@ -124,7 +124,7 @@ jobs:
   build_ios:
     name: 编译 iOS 安装包 (IPA)
     needs: verify_and_test
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - name: 拉取项目代码
         uses: actions/checkout@v4
@@ -135,26 +135,35 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: 补齐 iOS Xcode 工程脚手架并还原定制原生代码
+      - name: 补齐 iOS 原生 SwiftPM 工程并注入权限文案与音量键/ARKit桥接
         run: |
-          # 1. 备份团队定制的 iOS 权限文案、Podfile 与音量键/ARKit 桥接代码
           mkdir -p /tmp/custom_ios
-          cp ios/Runner/Info.plist /tmp/custom_ios/Info.plist
           cp ios/Runner/AppDelegate.swift /tmp/custom_ios/AppDelegate.swift
-          cp ios/Podfile /tmp/custom_ios/Podfile
 
-          # 2. 清空旧占位目录，由最新 Flutter 生成与当前 Xcode 100% 匹配的 .xcodeproj
           rm -rf ios
           flutter create --platforms=ios --org com.robottool --project-name robot_measure_tool .
 
-          # 3. 还原定制的 Info.plist、AppDelegate.swift 与 Podfile（含 iOS 14.0 与权限宏）
-          cp /tmp/custom_ios/Info.plist ios/Runner/Info.plist
           cp /tmp/custom_ios/AppDelegate.swift ios/Runner/AppDelegate.swift
-          cp /tmp/custom_ios/Podfile ios/Podfile
 
-          # 4. 将 Xcode 工程最低部署版本统一提升至 14.0
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g' ios/Runner.xcodeproj/project.pbxproj
-          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          python3 - << 'PYEOF'
+          import plistlib
+
+          plist_path = "ios/Runner/Info.plist"
+          with open(plist_path, "rb") as f:
+              data = plistlib.load(f)
+
+          data["CFBundleDisplayName"] = "机器人测仪"
+          data["CFBundleDevelopmentRegion"] = "zh_CN"
+          data["NSCameraUsageDescription"] = "需要访问相机以进行管道/轨道拍照比例测尺、实景量角、AR 空间测距及拍摄工程水印照片。"
+          data["NSPhotoLibraryAddUsageDescription"] = "需要相册写入权限，用于将带实时测量读数与公差结果的水印照片保存到手机相册。"
+          data["NSPhotoLibraryUsageDescription"] = "需要相册权限以保存和预览工程测量水印照片。"
+          data["NSMotionUsageDescription"] = "需要读取陀螺仪与加速度计数据，用于测量机器人爬坡倾斜坡度、双轴姿态与抗磁偏转角度。"
+          data["UISupportedInterfaceOrientations"] = ["UIInterfaceOrientationPortrait"]
+
+          with open(plist_path, "wb") as f:
+              plistlib.dump(data, f)
+          print("Merged Info.plist successfully!")
+          PYEOF
 
       - name: 拉取依赖并编译 iOS Release（封装未签名 IPA 安装包）
         run: |
