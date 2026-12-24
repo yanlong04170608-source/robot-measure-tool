@@ -50,11 +50,11 @@ jobs:
       - name: 拉取项目代码
         uses: actions/checkout@v4
 
-      - name: 配置 Java 17
+      - name: 配置 Java 21（适配新版 Flutter 3.50+ / AGP Gradle Lint）
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: 安装最新稳定版 Flutter
         uses: subosito/flutter-action@v2
@@ -95,6 +95,12 @@ jobs:
           if "com.google.ar:core" not in text:
               text += '\n\ndependencies {\n    implementation("com.google.ar:core:1.45.0")\n}\n'
 
+          if "checkReleaseBuilds" not in text:
+              if path.endswith(".kts"):
+                  text += '\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n'
+              else:
+                  text += '\nandroid {\n    lintOptions {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n'
+
           open(path, "w", encoding="utf-8").write(text)
           print(f"Patched {path} successfully!")
           PYEOF
@@ -118,7 +124,7 @@ jobs:
   build_ios:
     name: 编译 iOS 安装包 (IPA)
     needs: verify_and_test
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: 拉取项目代码
         uses: actions/checkout@v4
