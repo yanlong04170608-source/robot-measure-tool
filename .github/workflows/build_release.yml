@@ -1,0 +1,180 @@
+name: 构建 Android 与 iOS 双端安装包
+
+on:
+  # 推送到主分支自动打包
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  # 支持在 GitHub Actions 网页端手动点击“Run workflow”随时触发打包
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ===========================================================================
+  # 1. 代码静态分析与工程算法单元测试（Ubuntu）
+  # ===========================================================================
+  verify_and_test:
+    name: 静态检查与单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取项目代码
+        uses: actions/checkout@v4
+
+      - name: 安装指定稳定版 Flutter (3.24.5)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+          cache: true
+
+      - name: 拉取 Dart 依赖
+        run: flutter pub get
+
+      - name: 执行静态代码分析
+        run: flutter analyze --no-fatal-infos
+
+      - name: 运行工程算法单元测试
+        run: flutter test
+
+  # ===========================================================================
+  # 2. 编译 Android 正式版 APK 安装包（Ubuntu）
+  # ===========================================================================
+  build_android:
+    name: 编译 Android 安装包 (APK)
+    needs: verify_and_test
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取项目代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: 安装指定稳定版 Flutter (3.24.5)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+          cache: true
+
+      - name: 补齐 Android Gradle 脚手架并还原定制原生代码
+        run: |
+          # 1. 备份团队定制的 Android 原生文件（权限清单、ARCore依赖、物理音量键拦截）
+          mkdir -p /tmp/custom_android
+          cp android/app/build.gradle /tmp/custom_android/build.gradle
+          cp android/app/src/main/AndroidManifest.xml /tmp/custom_android/AndroidManifest.xml
+          cp android/app/src/main/kotlin/com/robottool/measure/MainActivity.kt /tmp/custom_android/MainActivity.kt
+
+          # 2. 调用官方脚手架自动补齐 gradlew、settings.gradle、图标与 LaunchTheme
+          flutter create --platforms=android --org com.robottool --project-name robot_measure_tool .
+
+          # 3. 清理脚手架可能生成的默认重复包路径及 .kts 文件
+          rm -rf android/app/src/main/kotlin/com/robottool/robot_measure_tool
+          rm -f android/app/build.gradle.kts
+
+          # 4. 还原定制的 Android 核心原生文件
+          mkdir -p android/app/src/main/kotlin/com/robottool/measure
+          cp /tmp/custom_android/build.gradle android/app/build.gradle
+          cp /tmp/custom_android/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp /tmp/custom_android/MainActivity.kt android/app/src/main/kotlin/com/robottool/measure/MainActivity.kt
+
+      - name: 拉取依赖并编译 Android Release APK
+        run: |
+          flutter pub get
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk build/robot_measure_tool_android_release.apk
+
+      - name: 上传 Android APK 安装包供下载
+        uses: actions/upload-artifact@v4
+        with:
+          name: robot-measure-tool-android-apk
+          path: build/robot_measure_tool_android_release.apk
+          retention-days: 30
+
+  # ===========================================================================
+  # 3. 编译 iOS 安装包（macOS 云端构建机，无需本地 Mac 与付费证书即可产出未签名 IPA）
+  # ===========================================================================
+  build_ios:
+    name: 编译 iOS 安装包 (IPA)
+    needs: verify_and_test
+    runs-on: macos-14
+    steps:
+      - name: 拉取项目代码
+        uses: actions/checkout@v4
+
+      - name: 安装指定稳定版 Flutter (3.24.5)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+          cache: true
+
+      - name: 补齐 iOS Xcode 工程脚手架并还原定制原生代码
+        run: |
+          # 1. 备份团队定制的 iOS 权限文案、Podfile 与音量键/ARKit 桥接代码
+          mkdir -p /tmp/custom_ios
+          cp ios/Runner/Info.plist /tmp/custom_ios/Info.plist
+          cp ios/Runner/AppDelegate.swift /tmp/custom_ios/AppDelegate.swift
+          cp ios/Podfile /tmp/custom_ios/Podfile
+
+          # 2. 自动补齐 Xcode .xcodeproj 与 Storyboard
+          flutter create --platforms=ios --org com.robottool --project-name robot_measure_tool .
+
+          # 3. 还原定制的 Info.plist、AppDelegate.swift 与 Podfile（含 iOS 13.0 与权限宏）
+          cp /tmp/custom_ios/Info.plist ios/Runner/Info.plist
+          cp /tmp/custom_ios/AppDelegate.swift ios/Runner/AppDelegate.swift
+          cp /tmp/custom_ios/Podfile ios/Podfile
+
+          # 4. 将 Xcode 工程最低部署版本统一提升至 13.0
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = 12.0;/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/g' ios/Runner.xcodeproj/project.pbxproj
+
+      - name: 拉取依赖并编译 iOS Release（自动执行 CocoaPods 并封装未签名 IPA）
+        run: |
+          flutter pub get
+          flutter precache --ios
+          flutter build ios --release --no-codesign
+          mkdir -p build/ios_ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ios_ipa/Payload/
+          cd build/ios_ipa
+          zip -r -y ../robot_measure_tool_ios_unsigned.ipa Payload
+
+      - name: 上传 iOS IPA 安装包供下载
+        uses: actions/upload-artifact@v4
+        with:
+          name: robot-measure-tool-ios-ipa
+          path: build/robot_measure_tool_ios_unsigned.ipa
+          retention-days: 30
+
+  # ===========================================================================
+  # 4. 推送版本标签（如 v1.0.0）时自动创建 GitHub Release 并挂载双端安装包
+  # ===========================================================================
+  publish_release:
+    name: 发布双端安装包至 GitHub Release
+    needs: [ build_android, build_ios ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载 Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: robot-measure-tool-android-apk
+          path: dist
+
+      - name: 下载 iOS IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: robot-measure-tool-ios-ipa
+          path: dist
+
+      - name: 创建 Release 并挂载双端成品安装包
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/robot_measure_tool_android_release.apk
+            dist/robot_measure_tool_ios_unsigned.ipa
+          generate_release_notes: true

@@ -1,0 +1,29 @@
+name: robot_measure_tool
+description: 面向管道检测机器人与轨道巡检机器人硬件测试人员的跨平台便携工程测量工具（长度、偏转角度、倾斜坡度）。
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # 底层三轴加速度计、陀螺仪、磁力计高频数据流
+  sensors_plus: ^6.1.0
+  # 双端相机实时预览、闪光灯常亮补光与定格拍照
+  camera: ^0.11.0+2
+  # 兼容 Android 13+/14 与 iOS 17+/18 的系统相册保存插件
+  gal: ^2.3.0
+  # 纯离线本地持久化（保存银行卡 DPI 校准系数与 180° 镜头凸起零偏）
+  shared_preferences: ^2.3.2
+  # 统一申请相机与相册写入权限
+  permission_handler: ^11.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true

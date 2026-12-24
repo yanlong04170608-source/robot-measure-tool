@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_CN</string>
+    <key>CFBundleDisplayName</key>
+    <string>机器人测仪</string>
+    <key>CFBundleExecutable</key>
+    <string>$(EXECUTABLE_NAME)</string>
+    <key>CFBundleIdentifier</key>
+    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>robot_measure_tool</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$(FLUTTER_BUILD_NAME)</string>
+    <key>CFBundleVersion</key>
+    <string>$(FLUTTER_BUILD_NUMBER)</string>
+    <key>LSRequiresIPhoneOS</key>
+    <true/>
+    <key>UILaunchStoryboardName</key>
+    <string>LaunchScreen</string>
+    <key>UIMainStoryboardFile</key>
+    <string>Main</string>
+    <!-- 默认竖屏锁定，防止斜靠管道/轨道测量坡度时界面意外旋转 -->
+    <key>UISupportedInterfaceOrientations</key>
+    <array>
+        <string>UIInterfaceOrientationPortrait</string>
+    </array>
+    <!-- 相机权限说明：用于拍照比例尺、实景量角器、ARKit 测距与水印拍照 -->
+    <key>NSCameraUsageDescription</key>
+    <string>需要访问相机以进行管道/轨道拍照比例测尺、实景量角、AR 空间测距及拍摄工程水印照片。</string>
+    <!-- 相册写入权限说明：仅用于将工程水印照片保存到系统相册 -->
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>需要相册写入权限，用于将带实时测量读数与公差结果的水印照片保存到手机相册。</string>
+    <!-- 运动传感器说明 -->
+    <key>NSMotionUsageDescription</key>
+    <string>需要读取陀螺仪与加速度计数据，用于测量机器人爬坡倾斜坡度、双轴姿态与抗磁偏转角度。</string>
+</dict>
+</plist>
